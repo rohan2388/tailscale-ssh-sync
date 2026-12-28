@@ -94,7 +94,7 @@ func install(remove, yes bool) {
 	if _, err := exec.LookPath("tailscale"); err != nil {
 		fmt.Println("Optional Tailscale SSH setup: https://tailscale.com/download/linux (or use --ssh)")
 	}
-	mkdir(bin)
+	ensureBin(bin)
 	exe, e := os.Executable()
 	check(e)
 	b, e := os.ReadFile(exe)

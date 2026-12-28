@@ -49,9 +49,27 @@ func exists(p string) bool {
 	return true
 }
 func safe(p string, dir bool) {
+	checkPath(p, dir, 0022)
+}
+
+// A private ~/.local prevents group members from traversing into bin.
+// Only relax group write for this directory, never for SSH or state files.
+func ensureBin(bin string) {
+	parent := filepath.Dir(bin)
+	safe(parent, true)
+	info, err := os.Lstat(parent)
+	check(err)
+	if exists(bin) && info.Mode().Perm()&0011 == 0 {
+		checkPath(bin, true, 0002)
+		return
+	}
+	mkdir(bin)
+}
+
+func checkPath(p string, dir bool, forbidden os.FileMode) {
 	i, e := os.Lstat(p)
 	check(e)
-	require((dir && i.IsDir() || !dir && i.Mode().IsRegular()) && i.Sys().(*syscall.Stat_t).Uid == uint32(os.Getuid()) && i.Mode().Perm()&0022 == 0, "unsafe ownership, permissions or file type: "+p)
+	require((dir && i.IsDir() || !dir && i.Mode().IsRegular()) && i.Sys().(*syscall.Stat_t).Uid == uint32(os.Getuid()) && i.Mode().Perm()&forbidden == 0, "unsafe ownership, permissions or file type: "+p)
 }
 func mkdir(p string) {
 	if !exists(p) {
