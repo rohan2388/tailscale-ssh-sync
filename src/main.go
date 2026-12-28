@@ -31,7 +31,7 @@ func confirm(q string) {
 	require(a == "y" || a == "yes", "cancelled")
 }
 
-const bashBlock = `
+const legacyBashBlock = `
 # >>> tailsync >>>
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH";; esac
 _tailsync() {
@@ -49,6 +49,59 @@ complete -F _tailsync tailsync
 # <<< tailsync <<<
 `
 
+const sshCompletion = `_tailsync_ssh() {
+ local cur="${COMP_WORDS[COMP_CWORD]}" login= keyword alias rest candidate
+ COMPREPLY=()
+ if [[ ${_tailsync_ssh_base:-} == _sshcomplete ]]; then
+   # Older completers expand Host * to every file in the working directory.
+   local -
+   set -f
+   "$_tailsync_ssh_base" "$@" || :
+   local -a saved=("${COMPREPLY[@]}")
+   COMPREPLY=()
+   for candidate in "${saved[@]}"; do
+     [[ $candidate == *'*'* || $candidate == *'?'* ]] || COMPREPLY+=("$candidate")
+   done
+ elif [[ -n ${_tailsync_ssh_base:-} ]]; then
+   "$_tailsync_ssh_base" "$@" || :
+ fi
+ [[ $COMP_CWORD == 1 && $cur != -* && -r $HOME/.ssh/ssh-sync-config ]] || return 0
+ if [[ $cur == *@* ]]; then login=${cur%@*}@; fi
+ while read -r keyword alias rest; do
+   [[ ${keyword,,} == host && $alias =~ ^[[:alnum:]_][[:alnum:]_.@+-]*$ ]] || continue
+   candidate=$login$alias
+   [[ $candidate == "$cur"* && " ${COMPREPLY[*]} " != *" $candidate "* ]] || continue
+   COMPREPLY+=("$candidate")
+ done < "$HOME/.ssh/ssh-sync-config"
+ return 0
+}
+_tailsync_register_ssh() {
+ local -a spec
+ local i
+ if ! complete -p ssh &>/dev/null && declare -F _completion_loader >/dev/null; then
+   _completion_loader ssh >/dev/null 2>&1 || :
+ fi
+ if ! complete -p ssh &>/dev/null; then
+   _tailsync_ssh_base=
+   complete -o default -F _tailsync_ssh ssh
+   return
+ fi
+ read -ra spec < <(complete -p ssh)
+ for ((i=1; i<${#spec[@]}; i++)); do
+   [[ ${spec[i]} == -F ]] || continue
+   [[ ${spec[i+1]} != _tailsync_ssh ]] || return 0
+   _tailsync_ssh_base=${spec[i+1]}
+   spec[i+1]=_tailsync_ssh
+   complete "${spec[@]:1}"
+   return
+ done
+}
+_tailsync_register_ssh
+unset -f _tailsync_register_ssh
+`
+
+var bashBlock = strings.Replace(legacyBashBlock, "# <<< tailsync <<<", sshCompletion+"# <<< tailsync <<<", 1)
+
 func install(remove, yes bool) {
 	bin := join(home, ".local/bin")
 	target := join(bin, "tailsync")
@@ -57,6 +110,8 @@ func install(remove, yes bool) {
 	if exists(rc) {
 		s = string(read(rc))
 	}
+	original := s
+	s = strings.Replace(s, legacyBashBlock, bashBlock, 1)
 	if remove {
 		if strings.Contains(s, bashBlock) {
 			put(rc, []byte(strings.Replace(s, bashBlock, "", 1)))
@@ -112,7 +167,10 @@ func install(remove, yes bool) {
 	check(os.Chmod(target, 0700))
 	put(join(state, "installed"), []byte(hash(b)))
 	if !strings.Contains(s, bashBlock) {
-		put(rc, []byte(s+bashBlock))
+		s += bashBlock
+	}
+	if s != original {
+		put(rc, []byte(s))
 	}
 	fmt.Println("Installed. Open a new Bash terminal or run source ~/.bashrc")
 }

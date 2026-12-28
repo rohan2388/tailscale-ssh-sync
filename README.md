@@ -24,6 +24,8 @@ tailsync doctor
 
 Installation adds a marked Bash block for PATH and completion, copies the executable to `~/.local/bin/tailsync`, and adds an Include followed by a Host reset at the top of `~/.ssh/config`. It prompts before installing missing packages via apt. The optional Tailscale package needs its apt repository configured. See the [Linux setup instructions](https://tailscale.com/download/linux).
 
+After reloading Bash, type `ssh ` followed by Tab to complete managed aliases. Prefixes such as `ssh user@wo` work too. The wrapper reads the managed config on each completion and keeps existing Bash SSH suggestions.
+
 Both sides need rsync and OpenSSH client tools. By default tailsync uses `tailscale ssh` for the remote helper and rsync. Sign in on both devices, enable Tailscale SSH on receiving devices and allow the account in your [SSH policy](https://tailscale.com/docs/features/tailscale-ssh). Check access with `tailscale ssh bob@desktop whoami`. Use a unique peer hostname or MagicDNS name. Tailsync requires an online peer with a Tailscale IPv4 address.
 
 For ordinary SSH, pass `--ssh` on each transfer and when setting a default. This uses normal OpenSSH host resolution and authentication. Check the server fingerprint on first connection. The connection identity should be independent of keys you might replace. No automatic fallback occurs when a Tailscale connection fails.

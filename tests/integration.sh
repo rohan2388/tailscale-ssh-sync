@@ -8,6 +8,7 @@ for side in a b;do
  "$side" 'cd ~/.ssh; sha256sum id_ed25519 authorized_keys known_hosts work-$USER >/tmp/unmanaged; /tmp/tailsync install --yes; tailsync install --yes; tailsync doctor; tailsync status; tailsync ls; tailsync import --dry-run; tailsync import --yes; tailsync keys'
 done
 a 'test "$(stat -c %a ~/.local/bin)" = 775'
+docker exec -i -u alice ts-a bash < tests/completion.sh
 a 'bash -ic "command -v tailsync && complete -p tailsync"; tailsync _complete | grep ts-b; tailsync default bob@ts-b; tailsync diff; tailsync push --dry-run; chmod 500 ~/.ssh/ssh-sync-keys; cp ~/.ssh/ssh-sync-config /tmp/before; if tailsync pull --yes;then exit 1;fi; cmp /tmp/before ~/.ssh/ssh-sync-config; chmod 700 ~/.ssh/ssh-sync-keys; tailsync pull --yes; ssh -G bob-work 2>/dev/null | grep "identityfile ~/.ssh/ssh-sync-keys/work-bob"; tailsync pull --yes'
 a 'tailsync sync --dry-run; test -f ~/.ssh/ssh-sync-keys/work-alice; tailsync sync --yes; test ! -e ~/.ssh/ssh-sync-keys/work-alice; id=$(tailsync backups|head -1); tailsync restore "$id" --dry-run; printf "%s\ny\n" "$id" | tailsync restore; test -f ~/.ssh/ssh-sync-keys/work-alice; printf "y\ny\n" | tailsync push'
 b 'test -f ~/.ssh/ssh-sync-keys/work-alice; tailsync backups | grep _push; tailsync restore --latest --yes; test ! -e ~/.ssh/ssh-sync-keys/work-alice'
