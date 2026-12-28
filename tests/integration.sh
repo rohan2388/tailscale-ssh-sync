@@ -2,7 +2,7 @@
 set -euo pipefail
 a(){ docker exec -i -u alice ts-a bash -ec 'export USER=$(id -un) PATH=$HOME/.local/bin:$PATH; '"$1"; }
 b(){ docker exec -i -u bob ts-b bash -ec 'export USER=$(id -un) PATH=$HOME/.local/bin:$PATH; '"$1"; }
-for i in ts-a ts-b; do docker cp tailsync "$i":/tmp/tailsync; done
+for i in ts-a ts-b; do docker cp ./dist/tailsync "$i":/tmp/tailsync; done
 for side in a b;do
  "$side" 'cd ~/.ssh; sha256sum id_ed25519 authorized_keys known_hosts work-$USER >/tmp/unmanaged; /tmp/tailsync install --yes; tailsync install --yes; tailsync doctor; tailsync status; tailsync ls; tailsync import --dry-run; tailsync import --yes; tailsync keys'
 done

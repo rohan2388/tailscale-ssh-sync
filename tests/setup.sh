@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-docker build -f Dockerfile.test -t tailsync-test .
+docker build -f tests/Dockerfile -t tailsync-test .
 mkdir -p .test
 if ! test -x .test/tailscale; then
  curl -fsSL https://pkgs.tailscale.com/stable/tailscale_1.106.6_amd64.tgz | tar xz -C .test --strip-components=1
@@ -21,7 +21,7 @@ for i in ts-a ts-b; do
 done
 docker cp .test/headscale ts-a:/usr/local/bin/
 sed -i 's|^  path: ""|  path: /etc/headscale/policy.json|' .test/control.yaml
-docker cp test-policy.json ts-a:/etc/headscale/policy.json
+docker cp tests/policy.json ts-a:/etc/headscale/policy.json
 docker cp .test/control.yaml ts-a:/etc/headscale/config.yaml
 docker exec -d ts-a bash -c 'headscale serve >/tmp/control.log 2>&1'
 sleep 3

@@ -11,13 +11,13 @@ Build once for machines with the same OS and architecture. The generated binary 
 ./build.sh
 
 # Or with Go 1.22+
-CGO_ENABLED=0 go build -o tailsync .
+CGO_ENABLED=0 go build -o ./dist/tailsync ./src
 ```
 
-Copy the resulting `tailsync` executable to both machines. Run these commands as the account that owns the SSH files on each machine.
+The Go source and unit tests live in `src/`. Both builds write `dist/tailsync`. Copy the executable to the same relative path on both machines, or adjust the install command to its location. Run these commands as the account that owns the SSH files on each machine.
 
 ```bash
-./tailsync install
+./dist/tailsync install
 source ~/.bashrc
 tailsync doctor
 ```
@@ -120,11 +120,12 @@ Run `tailsync uninstall` and open a new Bash session. The managed identities, SS
 | Symptom | What to check |
 | --- | --- |
 | Bash cannot find tailsync | Run `source ~/.bashrc` and check `command -v tailsync`. |
-| Remote helper missing | Run `./tailsync install` as the remote login user. The helper must exist at `~/.local/bin/tailsync`. |
+| Remote helper missing | Run `./dist/tailsync install` as the remote login user. The helper must exist at `~/.local/bin/tailsync`. |
 | Unknown or offline peer | Check `tailsync ls` and test `tailscale ssh bob@desktop whoami`. For an ordinary SSH host, use `--ssh`. |
 | Conflicting key or alias | Compare fingerprints and host definitions on both machines. Rename one and update its IdentityFile references if you need both. |
 | Backup verification fails | Stop and inspect the destination’s free space and backup permissions. Keep existing snapshots until you have verified recovery. |
 
 ## Tests
+Go unit tests live alongside the source in `src/`. The Docker integration suite, fixtures and test policy live in `tests/`. The root `test.sh` runs both suites.
 
 Run `./test.sh` from a Linux amd64 Docker host with /dev/net/tun, curl and network access. It builds and tests Go in Docker, creates two disposable Ubuntu 24.04 containers with NET_ADMIN and a dedicated Headscale control server inside the first, generates test identities, and runs Tailscale SSH with sshd stopped. It also checks ordinary SSH over the Docker bridge. The script removes its containers and network on exit. No home directory, SSH agent or host SSH files are mounted. The test-only policy and HTTP control server are for this disposable network only.

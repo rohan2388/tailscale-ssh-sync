@@ -13,6 +13,6 @@ cleanup(){
  docker network rm tailsync-test || true
 }
 trap cleanup EXIT
-./setup-test.sh
-bash fixtures.sh
-bash integration.sh
+./tests/setup.sh
+bash tests/fixtures.sh
+bash tests/integration.sh
