@@ -126,7 +126,7 @@ func transfer(op, machine string, dry, yes, reverse, direct bool) {
 	old := snapshot(ssh, true)
 	m := files{}
 	if push {
-		blocks(old[conf], nil)
+		blocks(old[conf])
 		validate(old)
 		m = old
 	}

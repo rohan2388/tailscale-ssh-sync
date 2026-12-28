@@ -188,7 +188,7 @@ func main() {
 			check(e)
 		}
 		m := snapshot(ssh, true)
-		fmt.Println("Managed config:", strings.HasPrefix(string(m["config"]), include), "Hosts:", len(blocks(m[conf], nil)))
+		fmt.Println("Managed config:", strings.HasPrefix(string(m["config"]), include), "Hosts:", len(blocks(m[conf])))
 		fmt.Println("Binary installed:", exists(join(home, ".local/bin/tailsync")))
 		if _, err := exec.LookPath("tailscale"); err != nil || direct {
 			fmt.Println("OpenSSH mode (--ssh)")

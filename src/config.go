@@ -28,7 +28,7 @@ func attach(m files) {
 }
 
 // Only accept literal aliases and a small, non-executable subset of ssh_config.
-func blocks(data []byte, imported files) map[string]string {
+func blocks(data []byte) map[string]string {
 	out := map[string]string{}
 	var aliases []string
 	for _, line := range strings.Split(string(data), "\n") {
@@ -58,26 +58,7 @@ func blocks(data []byte, imported files) map[string]string {
 			v = strings.Trim(v, "\"")
 			name := filepath.Base(v)
 			require(valid(name), "invalid key filename")
-			if imported != nil {
-				if strings.HasPrefix(v, "~/") {
-					v = join(home, v[2:])
-				}
-				require(filepath.Dir(v) == ssh || filepath.Dir(v) == join(ssh, keys), "identity must be directly under ~/.ssh or "+prefix)
-				for _, suffix := range []string{"", ".pub"} {
-					if suffix != "" && !exists(v+suffix) {
-						continue
-					}
-					b := read(v + suffix)
-					n := keys + "/" + name + suffix
-					if old, ok := imported[n]; ok {
-						require(bytes.Equal(old, b), "duplicate key "+name)
-					}
-					imported[n] = b
-				}
-			} else {
-				require(v == prefix+name, "unmanaged identity path")
-			}
-			v = prefix + name
+			require(v == prefix+name, "unmanaged identity path")
 		case "hostname", "user", "port", "identitiesonly", "serveraliveinterval", "serveralivecountmax", "addressfamily", "connecttimeout", "compression", "preferredauthentications":
 			require(valid(v) || regexp.MustCompile("^[a-fA-F0-9:]+$").MatchString(v), "unsupported value for "+k)
 		default:
@@ -99,7 +80,7 @@ func render(m map[string]string) []byte {
 func merge(old, in files, mirror bool) files {
 	next := maps.Clone(old)
 	attach(next)
-	a, b := blocks(old[conf], nil), blocks(in[conf], nil)
+	a, b := blocks(old[conf]), blocks(in[conf])
 	if _, local := in["config"]; !local {
 		for _, line := range strings.Split(strings.TrimPrefix(string(old["config"]), include), "\n") {
 			f := strings.Fields(line)
@@ -156,10 +137,122 @@ func merge(old, in files, mirror bool) files {
 	}
 	return next
 }
+
+// Resolve only literal paths from local config. Never expand remote input.
+func identityPath(value string) (string, string) {
+	value = strings.TrimSpace(value)
+	if len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"' {
+		value = value[1 : len(value)-1]
+	} else if len(strings.Fields(value)) != 1 {
+		return "", "unsupported IdentityFile syntax"
+	}
+	if strings.HasPrefix(value, "~/") {
+		value = join(home, value[2:])
+	}
+	if !filepath.IsAbs(value) || strings.ContainsAny(value, "%$") {
+		return "", "IdentityFile is not a literal absolute or ~/ path"
+	}
+	path := filepath.Clean(value)
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", "identity missing or inaccessible"
+	}
+	if resolved != path {
+		return "", "symlinked identity"
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", "identity is not a regular file"
+	}
+	return path, ""
+}
+
+func importIdentity(path string, old, in files) string {
+	b := read(path)
+	name := filepath.Base(path)
+	if !valid(name) {
+		name = "key-" + hash(b)[:12]
+	}
+	for _, m := range []files{old, in} {
+		if prev, ok := m[keys+"/"+name]; ok && !bytes.Equal(prev, b) {
+			name += "-" + hash(b)[:12]
+			break
+		}
+	}
+	for _, suffix := range []string{"", ".pub"} {
+		if suffix != "" {
+			if !exists(path + suffix) {
+				continue
+			}
+			b = read(path + suffix)
+		}
+		n := keys + "/" + name + suffix
+		if prev, ok := in[n]; ok {
+			require(bytes.Equal(prev, b), "conflicting identity: "+name)
+		}
+		in[n] = b
+	}
+	return prefix + name
+}
+
+// Keep an entire Host block local if any of its identities cannot be moved.
+func splitImport(data string, old, in files) (string, string) {
+	var managed, local strings.Builder
+	lines := strings.SplitAfter(data, "\n")
+	for i := 0; i < len(lines); {
+		start := i
+		i++
+		for i < len(lines) {
+			fields := strings.Fields(lines[i])
+			if len(fields) > 0 && (strings.EqualFold(fields[0], "host") || strings.EqualFold(fields[0], "match")) {
+				break
+			}
+			i++
+		}
+		group := lines[start:i]
+		header, _, _ := strings.Cut(group[0], "#")
+		fields := strings.Fields(header)
+		if len(fields) == 0 || !strings.EqualFold(fields[0], "host") {
+			local.WriteString(strings.Join(group, ""))
+			continue
+		}
+		reason := ""
+		paths := map[int]string{}
+		if strings.ContainsAny(header, "*?!") {
+			reason = "pattern"
+		}
+		for j, line := range group {
+			if reason != "" {
+				break
+			}
+			text, _, _ := strings.Cut(line, " #")
+			f := strings.Fields(text)
+			if len(f) > 0 && strings.EqualFold(f[0], "identityfile") {
+				paths[j], reason = identityPath(strings.TrimSpace(text)[len(f[0]):])
+			}
+		}
+		if reason != "" {
+			fmt.Printf("Keeping local: %s (%s)\n", strings.TrimSpace(header), reason)
+			local.WriteString(strings.Join(group, ""))
+			continue
+		}
+		for j, line := range group {
+			if path, ok := paths[j]; ok {
+				line = "    IdentityFile " + importIdentity(path, old, in) + "\n"
+			}
+			managed.WriteString(line)
+		}
+	}
+	return managed.String(), local.String()
+}
+
 func importLocal(old files, args []string) files {
 	in := files{}
 	data := strings.TrimPrefix(string(old["config"]), include)
-	if len(args) > 0 {
+	var local string
+	if len(args) == 0 {
+		data, local = splitImport(data, old, in)
+	} else {
 		data = ""
 		for _, n := range args {
 			require(valid(n), "invalid key name")
@@ -169,11 +262,11 @@ func importLocal(old files, args []string) files {
 			}
 		}
 	}
-	in[conf] = render(blocks([]byte(data), in))
+	in[conf] = render(blocks([]byte(data)))
 	in["config"] = nil
 	next := merge(old, in, false)
 	if len(args) == 0 {
-		next["config"] = []byte(include)
+		next["config"] = []byte(include + local)
 	}
 	return next
 }
